@@ -275,7 +275,9 @@ static void onGetCapabilities()
 {
     memset(scsiDev.data, 0, 8);
     scsiDev.data[0] = TOOLBOX_API_VERSION;
-    scsiDev.data[1] = TOOLBOX_CAP_LARGE_TRANSFERS | TOOLBOX_CAP_LARGE_SEND | TOOLBOX_CAP_SET_WORKING_DIR;
+    // This build has a 16 KB SCSI data buffer (MAX_SECTOR_SIZE=2048) to make room
+    // for TLS, so do not advertise the large (64 KB / 32 KB) transfers.
+    scsiDev.data[1] = TOOLBOX_CAP_SET_WORKING_DIR;
     // bytes 2-7 reserved
     scsiDev.dataLen = 8;
     scsiDev.phase = DATA_IN;
@@ -447,6 +449,15 @@ void onGetFile10(char * dir_name) {
 
     uint32_t file_total = gFile.size();
     uint32_t byte_offset = offset * 4096;
+    logmsg("TBGET idx=", (int)index, " off=", (int)offset, " blk=", (int)block_count, " open=", (int)gFile.isOpen(), " size=", (int)file_total);
+    if (!gFile.isOpen() || byte_offset >= file_total) {
+        // Nothing (left) to send: complete the command without a data phase
+        // instead of reading from a closed file.
+        scsiDev.status = 0;
+        scsiDev.dataLen = 0;
+        scsiDev.phase = STATUS;
+        return;
+    }
     uint32_t bytes_requested = (uint32_t)block_count * 4096;
 
     // Cap to remaining file size
@@ -454,9 +465,58 @@ void onGetFile10(char * dir_name) {
         bytes_requested = (byte_offset < file_total) ? (file_total - byte_offset) : 0;
     }
 
-    // Cap to buffer size
+    // The client may ask for more than our (small, RP2040) buffer holds.
+    // Stream those requests from the SD card to the bus in 4K pieces,
+    // alternating halves of the buffer, so the host still receives the
+    // full length it asked for.
     if (bytes_requested > sizeof(scsiDev.data)) {
-        bytes_requested = sizeof(scsiDev.data);
+        const uint32_t CHUNK = 4096;
+        const uint32_t NBUF = sizeof(scsiDev.data) / CHUNK;
+        if (!gFile.seekSet(byte_offset)) {
+            scsiDev.status = CHECK_CONDITION;
+            scsiDev.target->sense.code = MEDIUM_ERROR;
+            scsiDev.phase = STATUS;
+            return;
+        }
+        scsiDev.phase = DATA_IN;
+        scsiDev.dataLen = 0;
+        scsiDev.dataPtr = 0;
+        scsiEnterPhase(DATA_IN);
+        uint32_t sent = 0, idx = 0;
+        bool failed = false;
+        while (sent < bytes_requested && !scsiDev.resetFlag) {
+            uint32_t n = bytes_requested - sent;
+            if (n > CHUNK) n = CHUNK;
+            uint8_t *buf = scsiDev.data + (idx % NBUF) * CHUNK;
+            uint32_t start = platform_millis();
+            while (!scsiIsWriteFinished(buf + CHUNK - 1) && !scsiDev.resetFlag) {
+                if ((uint32_t)(platform_millis() - start) > 5000) {
+                    scsiDev.resetFlag = 1;
+                }
+                platform_poll();
+            }
+            if (scsiDev.resetFlag) break;
+            memset(buf, 0, CHUNK);
+            int r = gFile.read(buf, n);
+            if (r != (int)n) {
+                failed = true;
+            }
+            scsiStartWrite(buf, n);
+            platform_reset_watchdog();
+            sent += n;
+            idx++;
+        }
+        scsiFinishWrite();
+        logmsg("TBEND stream sent=", (int)sent, " reset=", (int)scsiDev.resetFlag);
+        if (byte_offset + bytes_requested >= file_total) {
+            gFile.close();
+        }
+        if (failed) {
+            logmsg("Toolbox GET_FILE short read at offset ", (int)byte_offset);
+        }
+        scsiDev.status = 0;
+        scsiDev.phase = STATUS;
+        return;
     }
 
     memset(scsiDev.data, 0, bytes_requested);
@@ -466,6 +526,7 @@ void onGetFile10(char * dir_name) {
     {
         gFile.close();
     }
+    if (bytes_read < 0) bytes_read = 0;
     scsiDev.dataLen = bytes_read;
     scsiDev.phase = DATA_IN;
 }
@@ -598,6 +659,8 @@ extern "C" int scsiToolboxCommand()
     int commandHandled = 1;
     image_config_t &img = *(image_config_t*)scsiDev.target->cfg;
     uint8_t command = scsiDev.cdb[0];
+    if (command >= 0xD0 && command <= 0xDA && command != BLUESCSI_TOOLBOX_GET_FILE)
+        logmsg("TBCMD 0x", (int)command, " sub=", (int)scsiDev.cdb[1]);
 
     if (unlikely(command == BLUESCSI_TOOLBOX_COUNT_FILES))
     {
