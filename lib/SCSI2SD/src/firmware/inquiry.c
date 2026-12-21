@@ -217,12 +217,12 @@ void s2s_scsiInquiry()
 		case S2S_CFG_FLOPPY_14MB:
 		case S2S_CFG_REMOVABLE:
 		case S2S_CFG_ZIP100:
-		case S2S_CFG_TLS:
 			scsiDev.data[1] |= 0x80; // Removable bit.
 			break;
 
 		case S2S_CFG_NETWORK:
 		case S2S_CFG_AMIGAWIFI:
+		case S2S_CFG_TLS: // present like the network device: not removable
 			scsiDev.data[2] = 0x01;  // Page code.
 			break;
 
@@ -339,18 +339,15 @@ uint8_t getDeviceTypeQualifier()
 
 	case S2S_CFG_NETWORK:
 	case S2S_CFG_AMIGAWIFI:
-		// processor device
+	case S2S_CFG_TLS:
+		// processor device (TLS looks like the network device so that
+		// vintage Mac ROM boot scans treat it the same way)
 		return 0x03;
 		break;
 
 	case S2S_CFG_PRINTER:
 		// printer device
 		return 0x02;
-		break;
-
-	case S2S_CFG_TLS:
-		// communications device
-		return 0x09;
 		break;
 
 	default:
