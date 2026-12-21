@@ -769,7 +769,9 @@ mutex g_core1_mutex;
 extern uint32_t __StackOneBottom;
 #ifdef BLUESCSI_TLS
 // TLS runs BearSSL on core 1 which needs much more stack than the 2KB default in SCRATCH_X
+#ifndef CORE1_TLS_STACK_SIZE
 #define CORE1_TLS_STACK_SIZE 12288
+#endif
 static uint32_t g_core1_tls_stack[CORE1_TLS_STACK_SIZE / sizeof(uint32_t)] __attribute__((aligned(8)));
 static uint32_t *const g_core1_stack_bottom = g_core1_tls_stack;
 #else

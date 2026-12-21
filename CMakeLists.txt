@@ -252,7 +252,7 @@ set(CXX_ONLY_FLAGS
 list(APPEND COMMON_FLAGS -O2)
 
 # TLS offloading with BearSSL on RP2350 (RAM is too small on RP2040)
-if(BLUESCSI_TARGET MATCHES "^Pico_2_DaynaPORT$|^Ultra$|^Ultra_Wide$")
+if(BLUESCSI_TARGET MATCHES "^Pico_DaynaPORT$|^Pico_2_DaynaPORT$|^Ultra$|^Ultra_Wide$")
     add_library(bearssl STATIC ${BEARSSL_SOURCES})
     target_include_directories(bearssl PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lib/BearSSL/src)
     target_include_directories(bearssl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/lib/BearSSL/inc)
@@ -341,17 +341,24 @@ if(BLUESCSI_TARGET STREQUAL "Pico")
     set_target_properties(BlueSCSI PROPERTIES OUTPUT_NAME "BlueSCSI_Pico")
 
 elseif(BLUESCSI_TARGET STREQUAL "Pico_DaynaPORT")
-    # BlueSCSI Pico with DaynaPORT (Pico W)
-    target_sources(BlueSCSI PRIVATE ${NETWORK_SOURCES})
+    # BlueSCSI Pico with DaynaPORT (Pico W) -- EXPERIMENT: TLS on RP2040
+    target_sources(BlueSCSI PRIVATE ${TLS_SOURCES} ${NETWORK_SOURCES})
     target_compile_definitions(BlueSCSI PRIVATE
         BLUESCSI_V2
         BLUESCSI_MCU_RP20XX
         BLUESCSI_NETWORK
+        BLUESCSI_TLS
         BLUESCSI_DAYNAPORT
         PICO_CYW43_SUPPORTED=1
         CYW43_PIO_CLOCK_DIV_DYNAMIC=1
+        MAX_SECTOR_SIZE=2048
+        NETWORK_PACKET_QUEUE_SIZE=4
+        INI_CACHE_SIZE=0
+        LOGBUFSIZE=4096
+        PREFETCH_BUFFER_SIZE=2048
+        CORE1_TLS_STACK_SIZE=8192
     )
-    target_link_libraries(BlueSCSI PRIVATE pico_cyw43_arch_poll pico_async_context_poll)
+    target_link_libraries(BlueSCSI PRIVATE pico_cyw43_arch_poll pico_async_context_poll bearssl pico_rand)
     set_target_properties(BlueSCSI PROPERTIES OUTPUT_NAME "BlueSCSI_Pico_DaynaPORT")
 
 elseif(BLUESCSI_TARGET STREQUAL "Pico_Audio_SPDIF")
