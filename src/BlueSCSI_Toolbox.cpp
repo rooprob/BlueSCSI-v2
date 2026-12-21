@@ -449,7 +449,6 @@ void onGetFile10(char * dir_name) {
 
     uint32_t file_total = gFile.size();
     uint32_t byte_offset = offset * 4096;
-    logmsg("TBGET idx=", (int)index, " off=", (int)offset, " blk=", (int)block_count, " open=", (int)gFile.isOpen(), " size=", (int)file_total);
     if (!gFile.isOpen() || byte_offset >= file_total) {
         // Nothing (left) to send: complete the command without a data phase
         // instead of reading from a closed file.
@@ -507,7 +506,6 @@ void onGetFile10(char * dir_name) {
             idx++;
         }
         scsiFinishWrite();
-        logmsg("TBEND stream sent=", (int)sent, " reset=", (int)scsiDev.resetFlag);
         if (byte_offset + bytes_requested >= file_total) {
             gFile.close();
         }
@@ -659,8 +657,6 @@ extern "C" int scsiToolboxCommand()
     int commandHandled = 1;
     image_config_t &img = *(image_config_t*)scsiDev.target->cfg;
     uint8_t command = scsiDev.cdb[0];
-    if (command >= 0xD0 && command <= 0xDA && command != BLUESCSI_TOOLBOX_GET_FILE)
-        logmsg("TBCMD 0x", (int)command, " sub=", (int)scsiDev.cdb[1]);
 
     if (unlikely(command == BLUESCSI_TOOLBOX_COUNT_FILES))
     {
